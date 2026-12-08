@@ -1,10 +1,33 @@
-venv/
+# Python
 __pycache__/
 *.pyc
-tmp/
-.DS_Store
-.backup/
+venv/
 .venv/
-./aws_credentials.json
-./aws_deployment/Lambda/dependency
+.pytest_cache/
+.ruff_cache/
 
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+infra/terraform/build/
+.terraform.lock.hcl
+
+# Packaging artefacts (build them, don't commit them)
+*.zip
+!models/ppo_datacenter.zip
+dependency/
+
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets
+.env
+*credentials*.json
+tmp/
+.backup/

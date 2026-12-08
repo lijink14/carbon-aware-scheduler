@@ -1,6 +1,8 @@
+import os
+
 import numpy as np
 from stable_baselines3 import PPO
-import os
+
 
 class AIInferenceEngine:
     def __init__(self, model_path="models/ppo_datacenter.zip"):
@@ -8,11 +10,10 @@ class AIInferenceEngine:
         if os.path.exists(model_path):
             try:
                 self.model = PPO.load(model_path)
-            except Exception as e:
+            except Exception:
                 pass
 
-    def infer_action(self, hour, solar, wind, carbon, queue, battery,
-                     solar_capacity=850, wind_capacity=200):
+    def infer_action(self, hour, solar, wind, carbon, queue, battery, solar_capacity=850, wind_capacity=200):
         """
         Runs inference through the trained PPO model with calibrated safety guardrails.
 
@@ -46,7 +47,7 @@ class AIInferenceEngine:
 
         total_capacity = max(1.0, solar_capacity + wind_capacity)
         combined_renewable = solar + wind
-        combined_fraction = combined_renewable / total_capacity   # 0.0 – 1.0
+        combined_fraction = combined_renewable / total_capacity  # 0.0 – 1.0
 
         # Total green supply (renewables + battery storage)
         green_available = combined_renewable + battery
@@ -75,10 +76,6 @@ class AIInferenceEngine:
             if action == 2:
                 action = 1  # ECO (Green Only)
 
-        action_map = {
-            0: "🚀 Boost (Process All)",
-            1: "🌱 Eco (Green Only)",
-            2: "🛑 Defer (Hold Load)"
-        }
+        action_map = {0: "🚀 Boost (Process All)", 1: "🌱 Eco (Green Only)", 2: "🛑 Defer (Hold Load)"}
 
         return action_map.get(action, "Unknown"), action

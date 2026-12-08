@@ -1,0 +1,11 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "lambda"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["app.py"]  # Streamlit UI module, linted separately
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

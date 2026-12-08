@@ -1,96 +1,92 @@
 # Carbon-Aware Cloud Scheduler
-**BCA Final Year Project**
 
-## Overview
-EcoSync is a **Digital Twin Simulation** of a modern, carbon-aware Cloud Data Center. It uses **Reinforcement Learning (PPO)** to schedule compute tasks around **Solar and Wind energy availability**, minimizing carbon footprint in real time.
+[![ci](https://github.com/lijink14/carbon-aware-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/lijink14/carbon-aware-scheduler/actions/workflows/ci.yml)
 
-Live weather data is pulled directly from the **Open-Meteo Archive API** (Northern Virginia data center region), making every simulation grounded in real-world conditions.
+A digital twin of a cloud data centre that decides **when** to run compute work so it lands on solar and
+wind power instead of a carbon-heavy grid. A reinforcement-learning agent (PPO) proposes an action every
+hour, deterministic guardrails keep it safe, and a serverless API on AWS exposes the same decisions to
+other systems.
 
----
+The same idea applies to real cloud fleets: batch and non-urgent jobs can shift in time to cut both
+**carbon** and **cost**, as long as backlog and latency stay under control.
 
-## Key Features
+## Architecture
 
-- **AI Scheduler** — PPO-trained agent (Stable-Baselines3) decides per hour:
-  - `Boost` — Process all queued tasks on clean energy
-  - `Eco` — Run only on solar + wind
-  - `Defer` — Hold non-critical tasks for a cleaner window
+```mermaid
+flowchart LR
+    subgraph Local["Simulation and dashboard (Python)"]
+        W[Open-Meteo archive API] --> D[Streamlit dashboard]
+        E[Gymnasium environment<br/>energy, workload, battery] --> T[PPO training<br/>Stable-Baselines3]
+        T --> M[(Trained policy)]
+        M --> D
+    end
 
-- **Live Weather Data** — Open-Meteo Archive API feeds real solar radiation and wind speed into the simulation (with CSV cache fallback)
+    subgraph AWS["AWS (Terraform)"]
+        C[Client] --> G[API Gateway HTTP API<br/>throttled]
+        G --> L[Lambda python3.12 arm64<br/>forecast / weather / allocate]
+        L --> CW[CloudWatch logs + error alarm]
+        L --> W2[Open-Meteo API]
+        B[AWS Budget alert] -.-> L
+    end
+```
 
-- **Solar + Wind Farm** — Independent capacity sliders; both sources factor into AI decisions via combined renewable fraction guardrails
-
-- **Monthly Eco-Audit** — Pick any date and get a full 24h breakdown: stacked bar chart (Grid / Wind / Solar), donut energy mix, AI decision timeline per hour, CO₂ avoided
-
-- **Battery Status Panel** — Real-time charge level with solar/wind input indicators
-
-- **Professional Dashboard** — Soft professional light theme, navy sidebar, emerald accent, all charts with proper contrast
-
----
-
-## Technology Stack
-
-| Layer | Technology |
+| Action | When the policy chooses it |
 |---|---|
-| Frontend | Streamlit |
-| AI/ML | Stable-Baselines3 (PPO), Gymnasium |
-| Weather Data | Open-Meteo Archive API |
-| Charts | Plotly |
-| Language | Python 3 |
-| Data | Pandas, NumPy |
+| **Boost** - process the whole queue | plenty of renewable energy, or the backlog is critical |
+| **Eco** - process only what renewables and battery can power | moderate renewable supply |
+| **Defer** - hold non-urgent work | grid is carbon-heavy and renewables are low |
 
----
+## Repository layout
 
-## How to Run
+```
+simulation/          Gymnasium environment: energy, workload, battery, reward
+training.py          trains the PPO agent -> models/ppo_datacenter.zip
+app.py               Streamlit dashboard (live weather, daily eco-audit, decisions per hour)
+lambda/handler.py    dependency-free API: forecast, weather, allocate
+infra/terraform/     Lambda, HTTP API, least-privilege IAM, logs, alarm, budget
+tests/               pytest suite for the simulator and the API contract
+.github/workflows/   CI: ruff, pytest, terraform fmt + validate
+```
 
-### Mac / Linux
+## Run locally
+
 ```bash
-bash run_project.sh
-```
-
-### Windows
-```
-run_project.bat
-```
-
-### Manual
-```bash
-pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+python training.py          # optional: retrain the agent
 streamlit run app.py
+pytest -q                   # 26 tests
 ```
 
----
+## Deploy the API (Terraform)
 
-## Project Structure
-
-```
-project_proposals/
-├── app.py                        # Main dashboard
-├── training.py                   # PPO agent training script
-├── fetch_weather.py              # Open-Meteo API utility
-├── historical_weather_6mo.csv    # 6-month real weather archive (Northern Virginia)
-├── requirements.txt
-├── simulation/
-│   ├── ai_inference.py           # PPO inference + safety guardrails
-│   ├── environment.py            # Gymnasium custom environment
-│   ├── energy.py                 # Solar/wind generation models
-│   └── workload.py               # Task queue simulation
-├── models/
-│   └── ppo_datacenter.zip        # Trained AI model
-└── assets/
-    └── compact.css               # Dashboard theme
+```bash
+cd infra/terraform
+terraform init
+terraform apply -var budget_email=you@example.com
+curl "$(terraform output -raw api_url)/schedule?mode=forecast&hour=14"
+curl -X POST "$(terraform output -raw api_url)/schedule" -d '{"mode":"allocate","carbon":620,"solar":10}'
 ```
 
----
+`terraform destroy` removes everything. At low traffic the stack stays inside the AWS free tier.
 
-## Data Source
+## Design decisions
 
-Real weather data sourced from **[Open-Meteo](https://open-meteo.com)** — free, open-source weather API.
-Location: Northern Virginia (39.04°N, 77.49°W) — AWS us-east-1 data center region.
+- **Guardrails over the learned policy.** The PPO agent is fast but can make unsafe choices in rare states.
+  Simple rules (for example: never defer when the queue is about to overflow) are applied after it, so the
+  system degrades to predictable behaviour.
+- **Dependency-free Lambda.** Standard library only: the package is a few KB, cold starts stay short, and
+  there is no vendored `numpy` to break between Windows and Linux builds.
+- **Input validation and clear errors.** Bad input returns `400`, an upstream weather outage returns `502`,
+  and unexpected errors return `500` with details only in CloudWatch.
+- **Cost and abuse limits as code.** Reserved concurrency, API throttling, 14-day log retention and a
+  tagged monthly budget are all Terraform variables.
+- **Least privilege.** The Lambda role can only write to its own log group.
 
----
+## Roadmap
 
-## Viva Talking Points
-
-1. **AI Decision Logic** — "The PPO agent uses a combined renewable fraction `(solar+wind)/(solar_cap+wind_cap)` so decisions scale correctly regardless of farm size set in the UI."
-2. **Live Data** — "The Monthly Eco-Audit fetches real historical weather from Open-Meteo API, cached per date. For future dates it falls back to physics-based simulation seeded by date."
-3. **Why PPO?** — "Proximal Policy Optimization handles continuous state spaces well — our state vector includes hour, solar kW, wind kW, carbon intensity, queue depth, and battery level."
+- [ ] Rebalance the simulator so demand can exceed renewable supply (today the farms always cover the load,
+      so every policy shows near-zero grid use), then publish policy benchmarks
+- [ ] Serve the trained policy from the Lambda (ONNX export) instead of rules only
+- [ ] Use real grid carbon-intensity data instead of the modelled curve
+- [ ] Remote Terraform state (S3 with locking) and a deploy job with GitHub OIDC

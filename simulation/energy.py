@@ -1,5 +1,7 @@
-import numpy as np
 import math
+
+import numpy as np
+
 
 class EnergyModel:
     def __init__(self, solar_capacity=100.0, wind_capacity=100.0):
@@ -19,17 +21,17 @@ class EnergyModel:
         # Solar window roughly 6am to 6pm
         if hour < 6 or hour > 18:
             return 0.0
-        
+
         # Peak at 12, standard deviation of ~2.5 hours
         mu = 12.0
         sigma = 2.5
-        
+
         # Normal distribution formula un-normalized scalar
         intensity = math.exp(-0.5 * ((hour - mu) / sigma) ** 2)
-        
+
         # Reduce by cloud cover (0.0 to 1.0)
         actual_power = self.solar_capacity * intensity * (1.0 - cloud_cover)
-        
+
         # Add a tiny bit of random noise for realism
         noise = np.random.normal(0, 2)
         return max(0.0, actual_power + noise)
@@ -41,15 +43,15 @@ class EnergyModel:
         """
         # Base wind pattern (higher at night often, but variable)
         # Simple curve: sin wave + random
-        
+
         # oscillating factor based on time
-        base = math.sin(hour / 4.0) * 0.2 + 0.5 # Oscillates between 0.3 and 0.7 roughly
-        
+        base = math.sin(hour / 4.0) * 0.2 + 0.5  # Oscillates between 0.3 and 0.7 roughly
+
         # Random gust factor
         gust = np.random.normal(0, 0.1)
-        
+
         total_intensity = max(0.0, min(1.0, base + wind_speed_factor + gust))
-        
+
         return self.wind_capacity * total_intensity
 
     def get_carbon_intensity(self, hour: float) -> float:
@@ -61,11 +63,11 @@ class EnergyModel:
         """
         # Base: 400 gCO2/kWh (coal/gas mix)
         base_intensity = 400.0
-        
+
         # Morning Peak (9am)
         morning_peak = 100 * math.exp(-0.5 * ((hour - 9) / 1.5) ** 2)
-        
+
         # Evening Peak (7pm)
         evening_peak = 150 * math.exp(-0.5 * ((hour - 19) / 2.0) ** 2)
-        
+
         return base_intensity + morning_peak + evening_peak
